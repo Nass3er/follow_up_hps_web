@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ملاحظات تسليم المناوبة - HPS</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="manifest" href="manifest.json">
+    <style>
+        .ai-hero-card {
+            background: linear-gradient(135deg, #f3e5f5 0%, #ffffff 70%);
+            border: 1.5px solid #ce93d8;
+            border-radius: 14px;
+            padding: 14px 16px;
+            margin-bottom: 14px;
+        }
+
+        .controls-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
+            align-items: end;
+            margin-top: 10px;
+        }
+
+        .btn-ai-gen {
+            background: linear-gradient(135deg, #6a1b9a 0%, #8e24aa 100%);
+            color: #fff;
+            border: none;
+            height: 42px;
+            padding: 0 20px;
+            border-radius: 8px;
+            font-family: 'Tajawal', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            box-shadow: 0 4px 12px rgba(106, 27, 154, 0.22);
+        }
+
+        .summary-textarea {
+            width: 100%;
+            min-height: 240px;
+            padding: 12px;
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            font-family: 'Tajawal', sans-serif;
+            font-size: 14px;
+            line-height: 1.7;
+            color: #1e293b;
+            background: #fff;
+            resize: vertical;
+        }
+
+        .stats-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .stat-pill {
+            background: #f1f5f9;
+            color: #334155;
+            padding: 4px 10px;
+            border-radius: 16px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .actions-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+            flex-wrap: wrap;
+        }
+
+        .history-card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-right: 4px solid #8e24aa;
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 10px;
+        }
+
+        .history-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #64748b;
+            margin-bottom: 6px;
+        }
+
+        .history-body {
+            white-space: pre-wrap;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #1e293b;
+        }
+
+        @media (max-width: 600px) {
+            .controls-row {
+                grid-template-columns: 1fr;
+            }
+            .btn-ai-gen {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app-layout">
+        <nav class="top-nav">
+            <div class="brand">
+                <h1 style="font-size: 18px;">📝 ملاحظات تسليم المناوبة</h1>
+            </div>
+            <div class="nav-actions">
+                <a href="javascript:void(0)" onclick="goBack()" class="btn btn-secondary" style="text-decoration:none; font-size: 20px; padding: 5px 12px;">➡</a>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <!-- اختيار المريض / الترقيد -->
+            <section class="card" style="padding: 12px;">
+                <label style="font-weight: 700; display:block; margin-bottom:6px;">المريض / رقم الترقيد</label>
+                <div class="input-with-btn">
+                    <input type="text" id="adm-display-input" placeholder="اضغط للبحث واختيار المريض..." readonly onclick="openAdmModal()" style="cursor:pointer;">
+                    <button type="button" onclick="openAdmModal()" class="btn btn-primary">🔍</button>
+                </div>
+            </section>
+
+            <!-- توليد الملخص بالذكاء الاصطناعي -->
+            <section class="ai-hero-card">
+                <h3 style="margin:0 0 6px 0; color:#6a1b9a; font-size:15.5px;">✨ إنشاء ملخص تسليم المناوبة (SBAR)</h3>
+                <p style="margin:0; font-size:12.5px; color:#475569;">يجمع قراءات العلامات الحيوية والسوائل وأوامر الأطباء والمختبر ويلخصها تلقائياً.</p>
+
+                <div class="controls-row">
+                    <div class="form-group" style="margin:0;">
+                        <label>الفترة الزمنية للمناوبة</label>
+                        <select id="hours-window">
+                            <option value="8">آخر 8 ساعات</option>
+                            <option value="12" selected>آخر 12 ساعة</option>
+                            <option value="24">آخر 24 ساعة</option>
+                        </select>
+                    </div>
+                    <button type="button" id="btn-generate-ai" class="btn-ai-gen" onclick="generateAiHandover()">
+                        <span>✨</span>
+                        <span>توليد الملخص بالذكاء الاصطناعي</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- محرر الملخص (يدوي أو عبر AI) -->
+            <section id="summary-editor-card" class="card" style="padding: 14px;">
+                <div id="ai-stats-bar" class="stats-bar" style="display:none;"></div>
+                <label style="font-weight: 700; display:block; margin-bottom:6px;">📝 ملخص / ملاحظات تسليم المناوبة (كتابة يدوية أو توليد بالذكاء الاصطناعي):</label>
+                <textarea id="handover-summary-text" class="summary-textarea" placeholder="اكتب ملاحظات تسليم المناوبة يدوياً هنا، أو اضغط على زر (توليد الملخص بالذكاء الاصطناعي) بالأعلى..."></textarea>
+
+                <div class="actions-row">
+                    <button type="button" class="btn btn-success" onclick="saveHandoverSummary()">💾 اعتماد وحفظ التسليم</button>
+                    <button type="button" class="btn btn-secondary" onclick="window.print()">🖨️ طباعة / PDF</button>
+                </div>
+            </section>
+
+            <!-- سجل التسليمات السابقة -->
+            <section class="card" style="padding: 14px;">
+                <h3 style="margin:0 0 12px 0; font-size:15px; color:#1e293b;">📚 سجل تسليم المناوبات السابق</h3>
+                <div id="handover-history-list">
+                    <div style="text-align:center; color:#64748b; padding:20px;">اختر مريضاً لعرض سجل التسليمات.</div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- نافذة البحث في الترقيدات -->
+    <div id="modal-adm" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>قائمة الترقيدات</h3>
+                <span class="close-btn" onclick="closeModal('modal-adm')">&times;</span>
+            </div>
+            <div style="padding: 10px;">
+                <input type="text" id="adm-search-input" placeholder="ابحث باسم المريض أو رقم الترقيد..."
+                    style="width: 100%; border: 1px solid #ddd; padding: 10px; border-radius: 5px;"
+                    onkeyup="filterAdmissions()">
+            </div>
+            <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                <table id="adm-list-table" class="modern-table">
+                    <thead>
+                        <tr>
+                            <th>رقم الترقيد</th>
+                            <th>المريض</th>
+                            <th>التاريخ</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <button type="button" onclick="closeModal('modal-adm')" class="btn btn-secondary">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/db.js"></script>
+    <script src="assets/js/handover.js"></script>
+</body>
+
+</html>

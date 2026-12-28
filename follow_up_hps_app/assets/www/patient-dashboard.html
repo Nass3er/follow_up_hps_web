@@ -330,6 +330,10 @@
                         <div class="btn-icon">🧪</div>
                         <span>عرض نتائج العينات</span>
                     </a>
+                    <a href="javascript:void(0)" onclick="navigateTo('handover')" class="action-btn" style="grid-column: 1 / -1; background: linear-gradient(135deg, #6a1b9a 0%, #ab47bc 100%);">
+                        <div class="btn-icon">📝</div>
+                        <span>ملاحظات تسليم المناوبة</span>
+                    </a>
                 </div>
             </div>
         </main>
@@ -517,7 +521,8 @@
                 'vitals': 'vitals.html',
                 'io': 'intake_output.html',
                 'order': 'doctor-orders.html',
-                'lab': 'lab-results.html'
+                'lab': 'lab-results.html',
+                'handover': 'handover.html'
             };
             window.location.href = urls[page];
         }

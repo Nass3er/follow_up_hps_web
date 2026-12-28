@@ -321,7 +321,7 @@ async function loadAndShowTable() {
 
     // UI processing for table
     let timeSlots = [];
-    for (let totalMin = 1 * 60; totalMin < 24 * 60; totalMin += interval) {
+    for (let totalMin = 0; totalMin < 24 * 60; totalMin += interval) {
         let h = Math.floor(totalMin / 60);
         let m = totalMin % 60;
         timeSlots.push(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:00`);
@@ -346,8 +346,22 @@ async function loadAndShowTable() {
             tr.className = "saved-row";
             if (record.docSrl && record.docSrl.toString().startsWith('local_')) tr.style.borderRight = "5px solid #e67e22"; // highlight unsynced
 
+            const nScore = record.news2Score ?? record.News2Score;
+            const nRisk = record.riskLevel ?? record.RiskLevel;
+            let news2Badge = '';
+            if (nScore !== null && nScore !== undefined) {
+                const badgeColors = {
+                    'HIGH': 'background:#ffebee; color:#c62828; border:1px solid #ef9a9a;',
+                    'MEDIUM': 'background:#fff3e0; color:#e65100; border:1px solid #ffcc80;',
+                    'LOW_MEDIUM': 'background:#fffde7; color:#f57f17; border:1px solid #fff59d;',
+                    'LOW': 'background:#e8f5e9; color:#2e7d32; border:1px solid #a5d6a7;'
+                };
+                const styleStr = badgeColors[nRisk] || badgeColors['LOW'];
+                news2Badge = `<div style="margin-top:3px;"><span style="${styleStr} padding:1px 6px; border-radius:10px; font-size:10.5px; font-weight:700;">NEWS2: ${nScore}</span></div>`;
+            }
+
             tr.innerHTML = `
-                <td><b>${time}</b></td>
+                <td><b>${time}</b>${news2Badge}</td>
                 <td>${record.temperature || '-'}</td>
                 <td>${record.pulseRate || '-'}</td>
                 <td>${record.respirationRate || '-'}</td>
@@ -392,8 +406,11 @@ function openEditModal(docSrl) {
         document.getElementById('v-spo2').value = record.spO2 || "";
         document.getElementById('v-bp1').value = record.bloodPressureOne || "";
         document.getElementById('v-bp2').value = record.bloodPressureTwo || "";
+        document.getElementById('v-oxygen').value = (record.onOxygen || record.OnOxygen) ? "1" : "0";
+        document.getElementById('v-consciousness').value = (record.consciousness || record.Consciousness || "A");
         document.getElementById('v-notes').value = record.notes || "";
 
+        updateLiveNews2Banner();
         document.getElementById('modal-vitals').style.display = 'block';
     } else {
         appAlert("تعذر العثور على بيانات السجل", 'error');
@@ -453,8 +470,11 @@ function openVitalsModal(time) {
     document.getElementById('v-spo2').value = "";
     document.getElementById('v-bp1').value = "";
     document.getElementById('v-bp2').value = "";
+    document.getElementById('v-oxygen').value = "0";
+    document.getElementById('v-consciousness').value = "A";
     document.getElementById('v-notes').value = "";
 
+    updateLiveNews2Banner();
     document.getElementById('modal-vitals').style.display = 'block';
 }
 
@@ -526,6 +546,8 @@ async function saveVitals() {
             spO2: getValue('v-spo2'),
             bloodPressureOne: getValue('v-bp1'),
             bloodPressureTwo: getValue('v-bp2'),
+            onOxygen: document.getElementById('v-oxygen')?.value === '1',
+            consciousness: document.getElementById('v-consciousness')?.value || 'A',
             notes: document.getElementById('v-notes').value || ""
         };
 
@@ -647,5 +669,62 @@ async function deleteVitalSign(docSrl) {
         appAlert("⚠️ خطأ في الاتصال بالخادم أثناء محاولة الحذف", 'error');
     }
 }
+
+function calculateNews2Client() {
+    const temp = parseFloat(document.getElementById('v-temp')?.value) || 0;
+    const pulse = parseFloat(document.getElementById('v-pulse')?.value) || 0;
+    const resp = parseFloat(document.getElementById('v-resp')?.value) || 0;
+    const spo2 = parseFloat(document.getElementById('v-spo2')?.value) || 0;
+    const bp1 = parseFloat(document.getElementById('v-bp1')?.value) || 0;
+    const onOxygen = document.getElementById('v-oxygen')?.value === '1';
+    const consciousness = document.getElementById('v-consciousness')?.value || 'A';
+
+    let total = 0;
+    let hasSingle3 = false;
+    const add = (pts) => {
+        if (pts <= 0) return;
+        total += pts;
+        if (pts === 3) hasSingle3 = true;
+    };
+
+    if (resp > 0) add(resp <= 8 ? 3 : resp <= 11 ? 1 : resp <= 20 ? 0 : resp <= 24 ? 2 : 3);
+    if (spo2 > 0) add(spo2 <= 91 ? 3 : spo2 <= 93 ? 2 : spo2 <= 95 ? 1 : 0);
+    if (onOxygen) add(2);
+    if (bp1 > 0) add(bp1 <= 90 ? 3 : bp1 <= 100 ? 2 : bp1 <= 110 ? 1 : bp1 <= 219 ? 0 : 3);
+    if (pulse > 0) add(pulse <= 40 ? 3 : pulse <= 50 ? 1 : pulse <= 90 ? 0 : pulse <= 110 ? 1 : pulse <= 130 ? 2 : 3);
+    if (consciousness !== 'A') add(3);
+    if (temp > 0) add(temp <= 35.0 ? 3 : temp <= 36.0 ? 1 : temp <= 38.0 ? 0 : temp <= 39.0 ? 1 : 2);
+
+    let risk = 'LOW', label = 'منخفض 🟢', bg = '#e8f5e9', border = '#a5d6a7', color = '#1b5e20';
+    if (total >= 7) {
+        risk = 'HIGH'; label = 'حرج 🔴'; bg = '#ffebee'; border = '#ef9a9a'; color = '#b71c1c';
+    } else if (total >= 5) {
+        risk = 'MEDIUM'; label = 'متوسط 🟠'; bg = '#fff3e0'; border = '#ffcc80'; color = '#e65100';
+    } else if (hasSingle3) {
+        risk = 'LOW_MEDIUM'; label = 'منخفض-متوسط 🟡'; bg = '#fffde7'; border = '#fff59d'; color = '#f57f17';
+    }
+    return { total, risk, label, bg, border, color };
+}
+
+function updateLiveNews2Banner() {
+    const banner = document.getElementById('news2-live-banner');
+    const textEl = document.getElementById('news2-live-text');
+    if (!banner || !textEl) return;
+    const res = calculateNews2Client();
+    banner.style.background = res.bg;
+    banner.style.borderColor = res.border;
+    banner.style.color = res.color;
+    textEl.innerText = `مؤشر الخطورة (NEWS2): ${res.total} — ${res.label}`;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    ['v-temp', 'v-pulse', 'v-resp', 'v-spo2', 'v-bp1', 'v-oxygen', 'v-consciousness'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('input', updateLiveNews2Banner);
+            el.addEventListener('change', updateLiveNews2Banner);
+        }
+    });
+});
 
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }

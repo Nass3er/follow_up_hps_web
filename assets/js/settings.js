@@ -1,5 +1,13 @@
 // settings.js - Backup and Cache management
 
+const BACKUP_LOCAL_STORAGE_KEYS = [
+    'procedure_types',
+    'usage_methods',
+    'doctor_order_currencies',
+    'cached_company_name',
+    'last_u_brn'
+];
+
 async function exportData() {
     try {
         const data = {};
@@ -12,6 +20,14 @@ async function exportData() {
         for (const store of stores) {
             data[store] = await getFromDB(store) || [];
         }
+
+        data._localStorageData = {};
+        BACKUP_LOCAL_STORAGE_KEYS.forEach(key => {
+            const val = localStorage.getItem(key);
+            if (val !== null) {
+                data._localStorageData[key] = val;
+            }
+        });
 
         const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -58,6 +74,15 @@ async function importData(event) {
                     await saveToDB(store, data[store], true);
                 }
             }
+
+            if (data._localStorageData && typeof data._localStorageData === 'object') {
+                BACKUP_LOCAL_STORAGE_KEYS.forEach(key => {
+                    if (data._localStorageData[key] !== undefined && data._localStorageData[key] !== null) {
+                        localStorage.setItem(key, data._localStorageData[key]);
+                    }
+                });
+            }
+
             appAlert('✅ تم استيراد البيانات بنجاح!', 'success');
         } catch (err) {
             console.error("Import error", err);

@@ -349,7 +349,7 @@ async function loadAndShowTable() {
     let totalDayOut = 0;
 
     let timeSlots = [];
-    for (let totalMin = 1 * 60; totalMin < 24 * 60; totalMin += interval) {
+    for (let totalMin = 0; totalMin < 24 * 60; totalMin += interval) {
         let h = Math.floor(totalMin / 60);
         let m = totalMin % 60;
         timeSlots.push(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:00`);

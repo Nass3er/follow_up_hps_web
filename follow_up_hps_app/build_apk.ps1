@@ -1,5 +1,6 @@
 # PowerShell Script to Build Android APK without Android Studio GUI
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
 
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host " HPS Patient Follow-up - Build APK       " -ForegroundColor Green

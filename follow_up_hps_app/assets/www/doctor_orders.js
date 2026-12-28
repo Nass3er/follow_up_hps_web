@@ -8,6 +8,10 @@ let DETAIL_ROWS_COUNT = 0;
 let CURRENT_ORDER_SRL = null;
 let IS_EDIT_MODE = false;
 let CACHED_HISTORY = [];
+let CACHED_CURRENCIES = [];
+window.onCurrencyChanged = onCurrencyChanged;
+window.onManualPriceInput = onManualPriceInput;
+window.onManualPriceBlur = onManualPriceBlur;
 
 // Helper to safely set values on elements that might be missing from DOM
 const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
@@ -33,11 +37,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const ss = String(now.getSeconds()).padStart(2, '0');
     if (document.getElementById('doc-time')) document.getElementById('doc-time').value = `${hh}:${mm}:${ss}`;
 
-    loadBranches();
-    loadProcedureTypes().then(() => {
-        loadUsageMethods();
-        if (navigator.onLine) preloadAllItems();
-    });
+    await Promise.all([
+        loadBranches(),
+        loadCurrencies(),
+        loadProcedureTypes(),
+        loadUsageMethods()
+    ]);
+    if (navigator.onLine) preloadAllItems();
 
     document.getElementById('adm-no-input')?.addEventListener('keydown', async (e) => {
         if (e.key === 'Enter' || e.key === 'Tab') {
@@ -176,6 +182,11 @@ function addNewOrder() {
     document.getElementById('table-area').style.display = 'none';
     CURRENT_ADMISSION = null;
 
+    const defaultCur = getDefaultCurrencyCode();
+    if (document.getElementById('cur-code') && defaultCur) {
+        document.getElementById('cur-code').value = defaultCur;
+    }
+
     document.getElementById('prcdr-typ').value = ""; // Default empty
     onProcedureTypeChanged(); // Will clear table area
     updateUIForState('NEW');
@@ -194,6 +205,15 @@ async function deleteOrder() {
     if (!confirmed) return;
 
     try {
+        if (CURRENT_ORDER_SRL.toString().startsWith('local_')) {
+            const localId = parseInt(CURRENT_ORDER_SRL.toString().replace('local_', ''));
+            await removeUnsyncedDoctorOrder(localId);
+            appAlert("تم حذف الطلب المحلي المعلق بنجاح", 'success');
+            addNewOrder();
+            checkSyncStatus();
+            return;
+        }
+
         const res = await fetch(`${getBaseApiUrl()}/DoctorOrder/${CURRENT_ORDER_SRL}`, {
             method: 'DELETE',
             headers: getHeaders()
@@ -252,15 +272,18 @@ async function openHistoryModal() {
             localUnsynced = unsynced.filter(item => item.dto && item.dto.patientNo === patientNoVal);
         }
 
-        const localHistory = localUnsynced.map(item => ({
-            docSrl: `local_${item.id}`,
-            docNo: item.dto.docNo + ' (معلق)',
-            docDate: item.dto.docDate,
-            procedureTypeName: item.dto.procedureType === 1 ? 'أدوية' : item.dto.procedureType === 2 ? 'فحوصات' : item.dto.procedureType === 3 ? 'أشعة' : item.dto.procedureType === 4 ? 'عمليات' : item.dto.procedureType === 5 ? 'إجراءات أخرى' : item.dto.procedureType === 6 ? 'معاينة' : 'إجراءات أخرى',
-            doctorName: item.dto.doctorNo,
-            patientName: item.dto.patientNo || 'مريض غير معروف',
-            isLocal: true
-        }));
+        const localHistory = localUnsynced.map(item => {
+            const pType = parseInt(item.dto.procedureType);
+            return {
+                docSrl: `local_${item.id}`,
+                docNo: item.dto.docNo + ' (معلق)',
+                docDate: item.dto.docDate,
+                procedureTypeName: pType === 1 ? 'أدوية' : pType === 2 ? 'فحوصات' : pType === 3 ? 'أشعة' : pType === 4 ? 'عمليات' : pType === 5 ? 'إجراءات أخرى' : pType === 6 ? 'معاينة' : 'إجراءات أخرى',
+                doctorName: item.dto.doctorName || item.dto.doctorNo || '',
+                patientName: item.dto.patientName || item.dto.patientNo || 'مريض غير معروف',
+                isLocal: true
+            };
+        });
 
         CACHED_HISTORY = [...localHistory, ...history];
 
@@ -357,6 +380,7 @@ async function loadOrder(docSrl) {
             document.getElementById('prorty-no').value = m.priorityNo || 1;
             document.getElementById('doc-dsc').value = m.notes || '';
             document.getElementById('ref-no').value = m.refNo || '';
+            setCurrencySelectValue(m.curCode);
 
             document.getElementById('patient-no').value = m.patientNo;
             document.getElementById('patient-name').value = m.patientName || '';
@@ -406,12 +430,15 @@ async function loadOrder(docSrl) {
                 const expectedDateFormatted = det.expectedDate ? det.expectedDate.split('T')[0] : '';
                 const codeVal = det.itemCode || det.I_CODE || '';
                 const nameVal = det.itemName || det.I_NAME || '';
+                const detPrice = parseFormattedNumber(det.price ?? det.PRICE ?? 0);
+                const detPriceFormatted = formatPriceDisplay(detPrice);
+                const detBasePrice = convertSelectedCurrencyPriceToLocal(detPrice, m.curRate);
 
                 if (procedureType === 2) {
                     tr.innerHTML = `
                         <td><div class="input-with-btn"><button class="mini-search-btn" onclick="openItemsModal(${rowId})">🔍</button><input type="text" id="row-code-${rowId}" value="${codeVal}" readonly></div></td>
                         <td><input type="text" id="row-name-${rowId}" value="${nameVal}" readonly></td>
-                        <td><input type="number" id="row-price-${rowId}" value="${det.price || det.PRICE || 0}" readonly></td>
+                        <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" value="${detPriceFormatted}" data-base-price="${detBasePrice}" readonly></td>
                         <td><input type="text" id="row-unit-${rowId}" value="${det.unit || det.UNIT || ''}" readonly></td>
                         <td><input type="number" id="row-qty-${rowId}" value="${det.quantity || det.I_QTY || 1}"></td>
                         <td><input type="date" id="row-date-${rowId}" value="${expectedDateFormatted}"></td>
@@ -422,7 +449,7 @@ async function loadOrder(docSrl) {
                     tr.innerHTML = `
                         <td><div class="input-with-btn"><button class="mini-search-btn" onclick="openItemsModal(${rowId})">🔍</button><input type="text" id="row-code-${rowId}" value="${codeVal}" readonly></div></td>
                         <td><input type="text" id="row-name-${rowId}" value="${nameVal}" readonly></td>
-                        <td><input type="number" id="row-price-${rowId}" value="${det.price || det.PRICE || 0}" readonly></td>
+                        <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" value="${detPriceFormatted}" data-base-price="${detBasePrice}" readonly></td>
                         <td><input type="number" id="row-qty-${rowId}" value="${det.quantity || det.I_QTY || 1}"></td>
                         <td><input type="date" id="row-date-${rowId}" value="${expectedDateFormatted}"></td>
                         <td><input type="text" id="row-note-${rowId}" value="${det.notes || det.DOC_DSC_DTL || ''}"></td>
@@ -430,10 +457,15 @@ async function loadOrder(docSrl) {
                     `;
                 } else if (procedureType === 1) {
                     tr.innerHTML = `
-                        <td><div class="input-with-btn"><button class="mini-search-btn" onclick="openItemsModal(${rowId})">🔍</button><input type="text" id="row-code-${rowId}" value="${codeVal}"></div></td>
+                        <td><div class="input-with-btn"><button class="mini-search-btn" onclick="openItemsModal(${rowId})">🔍</button><input type="text" id="row-code-${rowId}" value="${codeVal}" data-psize="${det.pSize || det.P_SIZE || 1}"></div></td>
                         <td><input type="text" id="row-name-${rowId}" value="${nameVal}"></td>
-                        <td><input type="number" id="row-price-${rowId}" value="${det.price || det.PRICE || 0}"></td>
-                        <td><input type="text" id="row-unit-${rowId}" value="${det.unit || det.UNIT || ''}"></td>
+                        <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" value="${detPriceFormatted}" data-base-price="${detBasePrice}" oninput="onManualPriceInput(${rowId})" onblur="onManualPriceBlur(${rowId})"></td>
+                        <td>
+                            <div class="input-with-btn">
+                                <button class="mini-search-btn" onclick="openUnitsModal(${rowId})">🔍</button>
+                                <input type="text" id="row-unit-${rowId}" value="${det.unit || det.UNIT || ''}" readonly>
+                            </div>
+                        </td>
                         <td><input type="number" id="row-qty-${rowId}" value="${det.quantity || det.I_QTY || 1}"></td>
                         <td>
                             <div class="input-with-btn">
@@ -456,7 +488,7 @@ async function loadOrder(docSrl) {
                     tr.innerHTML = `
                         <td><div class="input-with-btn"><button class="mini-search-btn" onclick="openItemsModal(${rowId})">🔍</button><input type="text" id="row-code-${rowId}" value="${codeVal}"></div></td>
                         <td><input type="text" id="row-name-${rowId}" value="${nameVal}"></td>
-                        <td><input type="number" id="row-price-${rowId}" value="${det.price || det.PRICE || 0}"></td>
+                        <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" value="${detPriceFormatted}" data-base-price="${detBasePrice}" oninput="onManualPriceInput(${rowId})" onblur="onManualPriceBlur(${rowId})"></td>
                         <td><input type="number" id="row-qty-${rowId}" value="${det.quantity || det.I_QTY || 1}"></td>
                         <td><input type="text" id="row-note-${rowId}" value="${det.notes || det.DOC_DSC_DTL || ''}"></td>
                         <td><button class="btn btn-secondary" onclick="removeDetailRow(${rowId})" style="padding:5px;">❌</button></td>
@@ -510,6 +542,207 @@ function renderBranches(list) {
     }
 }
 
+async function loadCurrencies() {
+    try {
+        const res = await fetch(`${getBaseApiUrl()}/DoctorOrder/currencies`, {
+            method: 'GET',
+            headers: getHeaders()
+        });
+        if (res.ok) {
+            const list = await res.json();
+            localStorage.setItem('doctor_order_currencies', JSON.stringify(list));
+            CACHED_CURRENCIES = list || [];
+            renderCurrencies(CACHED_CURRENCIES);
+        } else {
+            throw new Error('API Error');
+        }
+    } catch (e) {
+        console.warn('Offline: Loading currencies from localStorage', e);
+        const stored = localStorage.getItem('doctor_order_currencies');
+        CACHED_CURRENCIES = stored ? JSON.parse(stored) : [];
+        renderCurrencies(CACHED_CURRENCIES);
+    }
+}
+
+function getDefaultCurrencyCode() {
+    if (!CACHED_CURRENCIES || CACHED_CURRENCIES.length === 0) return '';
+    const dflt = CACHED_CURRENCIES.find(c => c.isDefault || c.IsDefault);
+    if (dflt) return (dflt.curCode || dflt.CurCode || '').trim();
+    const local = CACHED_CURRENCIES.find(c => c.isLocal || c.IsLocal || (c.lf ?? c.LF) == 1);
+    if (local) return (local.curCode || local.CurCode || '').trim();
+    return (CACHED_CURRENCIES[0].curCode || CACHED_CURRENCIES[0].CurCode || '').trim();
+}
+
+function renderCurrencies(list) {
+    const select = document.getElementById('cur-code');
+    if (!select) return;
+
+    const currentVal = select.value;
+    select.innerHTML = '';
+
+    if (list && list.length > 0) {
+        list.forEach(c => {
+            const code = (c.curCode || c.CurCode || '').trim();
+            const name = (c.curName || c.CurName || code).trim();
+            const opt = new Option(`${code} - ${name}`, code);
+            opt.dataset.rate = c.curRate ?? c.CurRate ?? 1;
+            opt.dataset.lf = c.lf ?? c.LF ?? 2;
+            opt.dataset.stndr = (c.curCodeStndr || c.CurCodeStndr || '').trim();
+            select.add(opt);
+        });
+
+        if (currentVal && Array.from(select.options).some(o => o.value === currentVal)) {
+            select.value = currentVal;
+        } else {
+            const defCode = getDefaultCurrencyCode();
+            if (defCode) select.value = defCode;
+        }
+    } else {
+        select.innerHTML = '<option value="">-- اختر العملة --</option>';
+    }
+}
+
+function setCurrencySelectValue(targetCurCode) {
+    const select = document.getElementById('cur-code');
+    if (!select) return;
+    const cleanTarget = (targetCurCode || '').toString().trim().toUpperCase();
+    if (!cleanTarget) {
+        const defCode = getDefaultCurrencyCode();
+        if (defCode) select.value = defCode;
+        return;
+    }
+
+    const matchedOpt = Array.from(select.options).find(o =>
+        o.value.toUpperCase() === cleanTarget ||
+        (o.dataset.stndr && o.dataset.stndr.toUpperCase() === cleanTarget)
+    );
+    if (matchedOpt) {
+        select.value = matchedOpt.value;
+    } else {
+        const defCode = getDefaultCurrencyCode();
+        if (defCode) select.value = defCode;
+    }
+}
+
+function getLocalCurrencyRate() {
+    if (!CACHED_CURRENCIES || CACHED_CURRENCIES.length === 0) return 1;
+    const localCur = CACHED_CURRENCIES.find(c => (c.lf ?? c.LF) == 1 || c.isLocal || c.IsLocal);
+    if (!localCur) return 1;
+    const r = parseFloat(localCur.curRate ?? localCur.CurRate ?? 1);
+    return (r && r > 0) ? r : 1;
+}
+
+function getSelectedCurrencyObj() {
+    const code = (getVal('cur-code') || '').trim().toUpperCase();
+    if (!code || !CACHED_CURRENCIES || CACHED_CURRENCIES.length === 0) return null;
+    return CACHED_CURRENCIES.find(c =>
+        (c.curCode || c.CurCode || '').trim().toUpperCase() === code ||
+        (c.curCodeStndr || c.CurCodeStndr || '').trim().toUpperCase() === code
+    ) || null;
+}
+
+function getSelectedCurrencyRate() {
+    const curObj = getSelectedCurrencyObj();
+    if (curObj) {
+        const r = parseFloat(curObj.curRate ?? curObj.CurRate ?? 1);
+        return (r && r > 0) ? r : 1;
+    }
+    const select = document.getElementById('cur-code');
+    if (select && select.selectedOptions && select.selectedOptions[0]) {
+        const r = parseFloat(select.selectedOptions[0].dataset.rate || 1);
+        return (r && r > 0) ? r : 1;
+    }
+    return 1;
+}
+
+function parseFormattedNumber(val) {
+    if (val === null || val === undefined || val === '') return 0;
+    const cleaned = val.toString().replace(/,/g, '').trim();
+    const num = parseFloat(cleaned);
+    return isNaN(num) ? 0 : num;
+}
+
+function formatPriceDisplay(val) {
+    const num = parseFormattedNumber(val);
+    return num.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+}
+
+function formatConvertedPrice(val) {
+    const num = parseFormattedNumber(val);
+    if (num === 0) return formatPriceDisplay(0);
+    return formatPriceDisplay(num);
+}
+
+function convertLocalPriceToSelectedCurrency(localPrice) {
+    const base = parseFormattedNumber(localPrice);
+    if (base === 0) return formatPriceDisplay(0);
+
+    const curObj = getSelectedCurrencyObj();
+    const isLocal = curObj ? ((curObj.lf ?? curObj.LF) == 1 || curObj.isLocal || curObj.IsLocal) : true;
+    if (isLocal) {
+        return formatPriceDisplay(base);
+    }
+
+    const localRate = getLocalCurrencyRate();
+    const selectedRate = getSelectedCurrencyRate();
+    if (selectedRate <= 0 || selectedRate === localRate) {
+        return formatPriceDisplay(base);
+    }
+
+    // السعر بالعملة المختارة = السعر بالعملة المحلية (L_F = 1) × (سعر صرف العملة المحلية ÷ سعر صرف العملة المختارة)
+    const converted = (base * localRate) / selectedRate;
+    return formatPriceDisplay(converted);
+}
+
+function convertSelectedCurrencyPriceToLocal(priceInSelectedCur, customCurRate = null) {
+    const val = parseFormattedNumber(priceInSelectedCur);
+    if (val === 0) return 0;
+
+    const localRate = getLocalCurrencyRate();
+    const effectiveRate = (customCurRate !== null && customCurRate !== undefined && parseFloat(customCurRate) > 0)
+        ? parseFloat(customCurRate)
+        : getSelectedCurrencyRate();
+
+    if (effectiveRate <= 0 || effectiveRate === localRate) {
+        return val;
+    }
+    return (val * effectiveRate) / localRate;
+}
+
+function onManualPriceInput(rowId) {
+    const priceEl = document.getElementById(`row-price-${rowId}`);
+    if (!priceEl) return;
+    const entered = parseFormattedNumber(priceEl.value);
+    priceEl.dataset.basePrice = convertSelectedCurrencyPriceToLocal(entered);
+}
+
+function onManualPriceBlur(rowId) {
+    const priceEl = document.getElementById(`row-price-${rowId}`);
+    if (!priceEl || priceEl.value.trim() === '') return;
+    priceEl.value = formatPriceDisplay(priceEl.value);
+}
+
+function onCurrencyChanged() {
+    const allRows = document.querySelectorAll('#details-tbody tr');
+    allRows.forEach(tr => {
+        const id = tr.id.split('-')[2];
+        const codeEl = document.getElementById(`row-code-${id}`);
+        const priceEl = document.getElementById(`row-price-${id}`);
+        if (!priceEl) return;
+
+        const hasItem = codeEl && codeEl.value.trim() !== '';
+        const hasBase = priceEl.dataset.basePrice !== undefined && priceEl.dataset.basePrice !== '';
+
+        if (hasItem && hasBase) {
+            const basePrice = parseFloat(priceEl.dataset.basePrice) || 0;
+            priceEl.value = convertLocalPriceToSelectedCurrency(basePrice);
+        }
+    });
+}
+
 async function loadProcedureTypes() {
     try {
         const res = await fetch(`${getBaseApiUrl()}/DoctorOrder/procedure-types`, {
@@ -551,6 +784,109 @@ function renderProcedureTypes(list) {
 let CACHED_USAGES = [];
 window.openUsagesModal = openUsagesModal;
 window.filterUsages = filterUsages;
+window.openUnitsModal = openUnitsModal;
+
+async function openUnitsModal(rowId) {
+    CURRENT_ROW_TO_POPULATE = rowId;
+    const codeElem = document.getElementById(`row-code-${rowId}`);
+    const itemCode = codeElem ? codeElem.value.trim() : '';
+
+    if (!itemCode) {
+        appAlert("⚠️ يرجى اختيار الصنف أولاً قبل تحديد الوحدة.", "warning");
+        return;
+    }
+
+    const modal = document.getElementById('modal-units');
+    const tbody = document.getElementById('units-tbody');
+    if (!modal || !tbody) return;
+
+    modal.style.display = 'block';
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:20px; color:#666;">⏳ جاري تحميل الوحدات...</td></tr>`;
+
+    try {
+        let units = [];
+        if (navigator.onLine) {
+            try {
+                const res = await fetch(`${getBaseApiUrl()}/DoctorOrder/item-units?itemCode=${encodeURIComponent(itemCode)}`, {
+                    method: 'GET',
+                    headers: getHeaders()
+                });
+                if (res.ok) {
+                    units = await res.json();
+                }
+            } catch (err) {
+                console.warn("Offline or error fetching item units from API, falling back to cache", err);
+            }
+        }
+
+        if (!units || units.length === 0) {
+            let itemsSource = CACHED_ITEMS || [];
+            if (itemsSource.length === 0) {
+                const prcdrType = parseInt(document.getElementById('prcdr-typ')?.value) || 1;
+                const cached = await getFromDB('items_cache', `items_${prcdrType}`);
+                if (cached && cached.items) itemsSource = cached.items;
+            }
+            const matchedItem = itemsSource.find(i => (i.itemCode || i.I_CODE) === itemCode);
+            if (matchedItem) {
+                const embeddedUnits = matchedItem.units || matchedItem.Units;
+                if (Array.isArray(embeddedUnits) && embeddedUnits.length > 0) {
+                    units = embeddedUnits;
+                } else if (matchedItem.unit || matchedItem.UNIT) {
+                    units = [{
+                        unit: matchedItem.unit || matchedItem.UNIT,
+                        pSize: matchedItem.pSize || matchedItem.P_SIZE || 1,
+                        price: matchedItem.price ?? matchedItem.PRICE ?? 0
+                    }];
+                }
+            }
+        }
+
+        tbody.innerHTML = '';
+        if (!units || units.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:20px; color:red;">⚠️ لا توجد وحدات مسجلة لهذا الصنف.</td></tr>`;
+            return;
+        }
+
+        units.forEach(u => {
+            const tr = document.createElement('tr');
+            const unitName = u.unit || u.UNIT || u.itmUnt || u.ITM_UNT || '';
+            const pSize = u.pSize || u.P_SIZE || 1;
+            const rawBasePrice = parseFloat(u.price ?? u.PRICE ?? u.iPrice ?? u.I_PRICE ?? 0) || 0;
+            const convertedPrice = convertLocalPriceToSelectedCurrency(rawBasePrice);
+            tr.innerHTML = `<td>${unitName}</td><td>${pSize}</td><td>${convertedPrice}</td>`;
+            tr.onclick = () => selectUnit({ unit: unitName, pSize: pSize, price: convertedPrice, basePrice: rawBasePrice });
+            tbody.appendChild(tr);
+        });
+    } catch (e) {
+        console.error("Error loading item units:", e);
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; padding:20px; color:red;">⚠️ تعذر جلب وحدات الصنف.</td></tr>`;
+    }
+}
+
+function selectUnit(unitData) {
+    if (!CURRENT_ROW_TO_POPULATE) return;
+    const rId = CURRENT_ROW_TO_POPULATE;
+
+    const unitEl = document.getElementById(`row-unit-${rId}`);
+    if (unitEl) {
+        unitEl.value = unitData.unit || '';
+        unitEl.readOnly = true;
+    }
+
+    const codeEl = document.getElementById(`row-code-${rId}`);
+    if (codeEl) {
+        codeEl.dataset.psize = unitData.pSize || 1;
+    }
+
+    const priceEl = document.getElementById(`row-price-${rId}`);
+    if (priceEl) {
+        const basePrice = unitData.basePrice ?? 0;
+        priceEl.dataset.basePrice = basePrice;
+        priceEl.value = convertLocalPriceToSelectedCurrency(basePrice);
+    }
+
+    closeModal('modal-units');
+}
 
 async function loadUsageMethods() {
     try {
@@ -860,7 +1196,7 @@ function addNewDetailRow() {
                 </div>
             </td>
             <td><input type="text" id="row-name-${rowId}" readonly></td>
-            <td><input type="number" id="row-price-${rowId}" readonly></td>
+            <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" readonly></td>
             <td><input type="text" id="row-unit-${rowId}" readonly></td>
             <td><input type="number" id="row-qty-${rowId}" value="1"></td>
             <td><input type="date" id="row-date-${rowId}" value="${todayStr}"></td>
@@ -876,7 +1212,7 @@ function addNewDetailRow() {
                 </div>
             </td>
             <td><input type="text" id="row-name-${rowId}" readonly></td>
-            <td><input type="number" id="row-price-${rowId}" readonly></td>
+            <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" readonly></td>
             <td><input type="number" id="row-qty-${rowId}" value="1"></td>
             <td><input type="date" id="row-date-${rowId}" value="${todayStr}"></td>
             <td><input type="text" id="row-note-${rowId}" placeholder="ملاحظة..."></td>
@@ -891,8 +1227,13 @@ function addNewDetailRow() {
                 </div>
             </td>
             <td><input type="text" id="row-name-${rowId}"></td>
-            <td><input type="number" id="row-price-${rowId}"></td>
-            <td><input type="text" id="row-unit-${rowId}"></td>
+            <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" oninput="onManualPriceInput(${rowId})" onblur="onManualPriceBlur(${rowId})"></td>
+            <td>
+                <div class="input-with-btn">
+                    <button class="mini-search-btn" onclick="openUnitsModal(${rowId})">🔍</button>
+                    <input type="text" id="row-unit-${rowId}" readonly>
+                </div>
+            </td>
             <td><input type="number" id="row-qty-${rowId}" value="1"></td>
             <td>
                 <div class="input-with-btn">
@@ -920,7 +1261,7 @@ function addNewDetailRow() {
                 </div>
             </td>
             <td><input type="text" id="row-name-${rowId}"></td>
-            <td><input type="number" id="row-price-${rowId}"></td>
+            <td><input type="text" inputmode="decimal" dir="ltr" style="text-align:center;" id="row-price-${rowId}" oninput="onManualPriceInput(${rowId})" onblur="onManualPriceBlur(${rowId})"></td>
             <td><input type="number" id="row-qty-${rowId}" value="1"></td>
             <td><input type="text" id="row-note-${rowId}"></td>
             <td><button class="btn btn-secondary" onclick="removeDetailRow(${rowId})" style="padding:5px;">❌</button></td>
@@ -1054,28 +1395,60 @@ function renderItemsFilter(list) {
     });
 }
 
-function selectItem(itemData) {
+async function selectItem(itemData) {
     if (!CURRENT_ROW_TO_POPULATE) return;
     const rId = CURRENT_ROW_TO_POPULATE;
+    const procedureTypeNow = parseInt(document.getElementById('prcdr-typ').value);
+    const itemCode = itemData.itemCode || itemData.I_CODE || itemData.item_CODE || '';
+    const itemPSize = parseFloat(itemData.pSize || itemData.P_SIZE) || 1;
+
+    // عندما يكون نوع الأمر أدوية (1): فحص صلاحية المستخدم ALLOW_DRG_ORDR_WITHOUT_QTY_CHK والكمية المتوفرة بشكل مستقل تماماً
+    if (procedureTypeNow === 1 && itemCode && navigator.onLine) {
+        try {
+            const res = await fetch(`${getBaseApiUrl()}/DoctorOrder/check-item-qty?itemCode=${encodeURIComponent(itemCode)}&pSize=${encodeURIComponent(itemPSize)}`, {
+                method: 'GET',
+                headers: getHeaders()
+            });
+            if (res.ok) {
+                const chk = await res.json();
+                if (!chk.allowed) {
+                    await appAlert(chk.message || "لا توجد كمية متوفرة من هذا الصنف، ولا يُسمح بإنزاله.", "error");
+                    return;
+                }
+                if (chk.warning) {
+                    await appAlert(chk.message || "تنبيه: لا توجد كمية متوفرة من هذا الصنف في المخزن.", "warning");
+                }
+            }
+        } catch (e) {
+            console.warn("Error checking drug item availability:", e);
+        }
+    }
 
     try {
         const codeElem = document.getElementById(`row-code-${rId}`);
-        codeElem.value = itemData.itemCode || '';
-        codeElem.dataset.psize = itemData.pSize || 1;
+        codeElem.value = itemCode;
+        codeElem.dataset.psize = itemPSize;
 
-        document.getElementById(`row-name-${rId}`).value = itemData.itemName || '';
-        if (document.getElementById(`row-price-${rId}`)) document.getElementById(`row-price-${rId}`).value = itemData.price || 0;
+        document.getElementById(`row-name-${rId}`).value = itemData.itemName || itemData.I_NAME || '';
+        const priceEl = document.getElementById(`row-price-${rId}`);
+        if (priceEl) {
+            const rawBasePrice = parseFloat(itemData.price ?? itemData.PRICE ?? 0) || 0;
+            priceEl.dataset.basePrice = rawBasePrice;
+            priceEl.value = convertLocalPriceToSelectedCurrency(rawBasePrice);
+        }
 
         if (document.getElementById(`row-unit-${rId}`)) {
-            const procedureTypeNow = parseInt(document.getElementById('prcdr-typ').value);
             const unitEl = document.getElementById(`row-unit-${rId}`);
+            const itemUnit = itemData.unit || itemData.UNIT || itemData.itmUnt || itemData.ITM_UNT || '';
             if (procedureTypeNow === 2) {
                 // عرض اسم العينة للمستخدم (sampleType)
-                unitEl.value = itemData.sampleType || '';
+                unitEl.value = itemData.sampleType || itemData.SAMPLE_TYPE || '';
                 // الاحتفاظ بالقيمة الأصلية (LAB) في data attribute للحفظ لاحقاً
-                unitEl.dataset.saveUnit = itemData.unit || 'LAB';
+                unitEl.dataset.saveUnit = itemUnit || 'LAB';
+                unitEl.readOnly = true;
             } else {
-                unitEl.value = itemData.unit || '';
+                unitEl.value = itemUnit;
+                unitEl.readOnly = true;
                 delete unitEl.dataset.saveUnit;
             }
         }
@@ -1118,7 +1491,7 @@ async function saveOrder() {
 
     const dto = {
         branchNo: getInt('branch-list'),
-        procedureType: procedureType,
+        procedureType: parseInt(procedureType) || 1,
         docNo: getInt('doc-no') || 1,
         docDate: getVal('doc-date'),
         docTime: `2000-01-01T${getVal('doc-time')}`,
@@ -1127,6 +1500,7 @@ async function saveOrder() {
         docNoAdmission: getInt('adm-no-input'),
         docSrlAdmission: CURRENT_ADMISSION ? ((CURRENT_ADMISSION.docSrl || CURRENT_ADMISSION.docSerial || CURRENT_ADMISSION.docSrlAdmt || CURRENT_ADMISSION.doc_srl || "0").toString()) : "0",
         patientNo: getVal('patient-no'),
+        patientName: getVal('patient-name') || (CURRENT_ADMISSION ? (CURRENT_ADMISSION.patientName || '') : ''),
         roomSer: CURRENT_ADMISSION ? (parseInt(CURRENT_ADMISSION.roomService) || 0) : 0,
         roomNo: CURRENT_ADMISSION ? (parseInt(CURRENT_ADMISSION.roomNo) || 0) : 0,
         deptNo: CURRENT_ADMISSION ? (parseInt(CURRENT_ADMISSION.deptNo) || 0) : 0,
@@ -1136,9 +1510,12 @@ async function saveOrder() {
         age: ageVal,
         ageType: CURRENT_ADMISSION ? (parseInt(CURRENT_ADMISSION.ageType) || 0) : 0,
         doctorNo: getVal('doctor-no') || (CURRENT_ADMISSION ? CURRENT_ADMISSION.dctrNo : ""),
+        doctorName: getVal('doctor-name') || (CURRENT_ADMISSION ? (CURRENT_ADMISSION.doctorName || '') : ''),
 
         notes: getVal('doc-dsc'),
         refNo: getVal('ref-no'),
+        curCode: getVal('cur-code') || getDefaultCurrencyCode(),
+        curRate: getSelectedCurrencyRate(),
 
         details: []
     };
@@ -1158,7 +1535,7 @@ async function saveOrder() {
             const detailItem = {
                 itemCode: codeElement.value,
                 pSize: codeElement.dataset.psize ? parseFloat(codeElement.dataset.psize) : 1,
-                price: document.getElementById(`row-price-${id}`) ? parseFloat(document.getElementById(`row-price-${id}`).value) : 0,
+                price: document.getElementById(`row-price-${id}`) ? parseFormattedNumber(document.getElementById(`row-price-${id}`).value) : 0,
                 // للفحوصات (2): يُحفظ القيمة الأصلية (LAB) من data-save-unit وليس ما يظهر للمستخدم
                 unit: (() => {
                     const el = document.getElementById(`row-unit-${id}`);

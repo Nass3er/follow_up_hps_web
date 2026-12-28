@@ -169,7 +169,10 @@ async function loadUnsyncedTable() {
         } else if (item.type === 'io') {
             details = `داخل: ${item.dto.inIvf + item.dto.inOral}, خارج: ${item.dto.outUrine}`;
         } else {
-            details = `نوع: ${item.dto.procedureType === 1 ? 'أدوية' : 'إجراءات'}, أصناف: ${item.dto.details.length}`;
+            const pType = parseInt(item.dto.procedureType);
+            const pName = pType === 1 ? 'أدوية' : pType === 2 ? 'فحوصات' : pType === 3 ? 'أشعة' : pType === 4 ? 'عمليات' : pType === 6 ? 'معاينة' : 'إجراءات أخرى';
+            const curPart = item.dto.curCode ? ` (${item.dto.curCode})` : '';
+            details = `نوع: ${pName}${curPart}, أصناف: ${(item.dto.details || []).length}`;
         }
 
         tr.innerHTML = `

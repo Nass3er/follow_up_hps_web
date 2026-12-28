@@ -1,10 +1,14 @@
-const CACHE_NAME = 'hps-app-v9';
+const CACHE_NAME = 'hps-app-v14';
 const urlsToCache = [
     './',
     './index.html',
     './vitals.html',
     './intake_output.html',
     './doctor-orders.html',
+    './reports.html',
+    './alerts.html',
+    './alert-permissions.html',
+    './handover.html',
     './login.html',
     './settings.html',
     './sync.html',
@@ -21,6 +25,11 @@ const urlsToCache = [
     './assets/js/vitals.js',
     './assets/js/intake_output.js',
     './assets/js/doctor_orders.js',
+    './assets/js/reports.js',
+    './assets/js/alerts.js',
+    './assets/js/alert_permissions.js',
+    './assets/js/handover.js',
+    './assets/js/notifications_client.js',
     './assets/js/settings.js',
     './icon.png'
 ];

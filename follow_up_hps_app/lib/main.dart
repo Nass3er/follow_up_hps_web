@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'views/login_view.dart';
@@ -78,6 +80,25 @@ class _MainWebViewScreenState extends State<MainWebViewScreen> {
             initialUrl: 'about:blank',
             javascriptMode: JavascriptMode.unrestricted,
             zoomEnabled: false,
+            javascriptChannels: <JavascriptChannel>{
+              JavascriptChannel(
+                name: 'HpsNativeBridge',
+                onMessageReceived: (JavascriptMessage message) async {
+                  try {
+                    final data = jsonDecode(message.message);
+                    if (data is Map && data['type'] == 'REQUEST_FCM_TOKEN') {
+                      final prefs = await SharedPreferences.getInstance();
+                      final token = prefs.getString('fcm_token') ?? '';
+                      if (token.isNotEmpty && _webViewController != null) {
+                        await _webViewController!.runJavascript(
+                          "if(window.registerFcmTokenFromFlutter){window.registerFcmTokenFromFlutter('$token');}"
+                        );
+                      }
+                    }
+                  } catch (_) {}
+                },
+              ),
+            },
             onWebViewCreated: (WebViewController controller) async {
               _webViewController = controller;
               await controller.loadFlutterAsset('assets/www/login.html');

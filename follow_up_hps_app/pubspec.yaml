@@ -38,6 +38,10 @@ flutter:
     - assets/www/vitals.html
     - assets/www/intake_output.html
     - assets/www/doctor-orders.html
+    - assets/www/reports.html
+    - assets/www/alerts.html
+    - assets/www/alert-permissions.html
+    - assets/www/handover.html
     - assets/www/lab-results.html
     - assets/www/settings.html
     - assets/www/sync.html
@@ -54,6 +58,11 @@ flutter:
     - assets/www/assets/js/doctor_orders.js
     - assets/www/assets/js/intake_output.js
     - assets/www/assets/js/login.js
+    - assets/www/assets/js/notifications_client.js
+    - assets/www/assets/js/alerts.js
+    - assets/www/assets/js/alert_permissions.js
+    - assets/www/assets/js/handover.js
+    - assets/www/assets/js/reports.js
     - assets/www/assets/js/settings.js
     - assets/www/assets/js/sync.js
     - assets/www/assets/js/vitals.js

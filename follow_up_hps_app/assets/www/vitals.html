@@ -149,6 +149,27 @@
                             placeholder="مثال: 120"></div>
                     <div class="form-group"><label>الضغط 2 (انبساطي)</label><input type="number" id="v-bp2"
                             placeholder="مثال: 80"></div>
+                    <div class="form-group">
+                        <label>أكسجين إضافي؟</label>
+                        <select id="v-oxygen">
+                            <option value="0">لا (هواء طبيعي)</option>
+                            <option value="1">نعم (أكسجين إضافي +2)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>مستوى الوعي (ACVPU)</label>
+                        <select id="v-consciousness">
+                            <option value="A">واعي (Alert - 0)</option>
+                            <option value="C">تشوش (Confusion +3)</option>
+                            <option value="V">استجابة للصوت (Voice +3)</option>
+                            <option value="P">استجابة للألم (Pain +3)</option>
+                            <option value="U">غير مستجيب (Unresponsive +3)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="news2-live-banner" style="margin-top: 12px; padding: 9px 12px; border-radius: 8px; background: #e8f5e9; border: 1px solid #a5d6a7; color: #1b5e20; font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;">
+                    <span id="news2-live-text">مؤشر الخطورة (NEWS2): 0 — منخفض 🟢</span>
                 </div>
 
                 <div class="nurse-section form-group" style="margin-top: 15px;">
